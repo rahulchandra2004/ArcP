@@ -135,12 +135,28 @@ python main.py --windowed
 # or:
 run_arcp_windowed.bat
 
-# 3. Daemon Mode (Floating edge seed with Ctrl+Shift+Space & cursor shake detection)
+# 3. Daemon / Background Tray Mode (Floating edge seed with Ctrl+Shift+Space & tray preferences)
 python main.py --daemon
+# Console-free background launchers (Windows):
+run_arcp_tray.bat
+# Or zero-flash Explorer/Startup launcher:
+wscript run_arcp_silent.vbs
 
-# 4. Automated Visual Showcase Demo (Cycles through all 7 polymorphic modes)
+# 4. Session Override Flags (Combine with any launch mode)
+python main.py --daemon --no-shake       # Disable rapid cursor shake summoning
+python main.py --daemon --no-inspector   # Silent clipboard streaming + toast only
+
+# 5. Automated Visual Showcase Demo (Cycles through all 7 polymorphic modes)
 python main.py --demo
 ```
+
+### System Tray Preferences & Controls
+Right-click the ArcP tray icon (or the radial HUD) to access persistent preferences and controls:
+* **Active Mode:** Switch between `Auto-Detect (MIME Router)` or pin any of the 7 operational modes.
+* **Shake-to-Summon Gesture:** Toggle rapid cursor shake detection on or off without disabling `Ctrl+Shift+Space`.
+* **Auto-Open Inspector Drawer:** Choose between rich Markdown/image drawer popups or silent clipboard-only mode.
+* **Open Last Inspector Result:** Re-open the latest processed result on demand (even in silent clipboard mode).
+* **Quick Help & Shortcuts (`F1` / `?`):** Open the interactive shortcut & CLI reference card.
 
 ### Running Unit Tests
 ```bash
