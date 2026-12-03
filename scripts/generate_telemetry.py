@@ -162,7 +162,7 @@ def generate_signatures_json(
 ) -> Dict[str, Any]:
     """Generate structured JSON payload for security_signatures.json."""
     return {
-        "version": "1.1.0.0",
+        "version": "1.2.0.0",
         "timestamp": timestamp,
         "pipeline_status": "SECURE",
         "regression_suite": {
@@ -232,7 +232,7 @@ This telemetry document is automatically published by the **ArcP Nightly Securit
 * **Host Operating System:** `{os_name}`
 * **Python Runtime:** `Python {python_ver}`
 * **Execution Engine:** Headless Offscreen Pipeline (`QT_QPA_PLATFORM=offscreen`)
-* **Core Version:** `ArcP v1.1.0.0`
+* **Core Version:** `ArcP v1.2.0.0`
 
 ---
 
