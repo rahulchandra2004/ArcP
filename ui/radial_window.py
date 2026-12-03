@@ -51,6 +51,7 @@ def create_arcp_icon() -> QIcon:
 from core.clipboard_pipe import ClipboardPipe, ClipboardStreamReport
 from core.gravity_well import GravityWell
 from core.mime_router import MimeMode, MimeRouter
+from core.preferences import ArcPPreferences
 
 ORDERED_MODES = [
     MimeMode.IMAGE,
@@ -98,7 +99,12 @@ class RadialWindow(QWidget):
     EXPANDED_SIZE = 520
     COLLAPSED_SIZE = 40
 
-    def __init__(self, start_collapsed: bool = False, windowed: bool = False) -> None:
+    def __init__(
+        self,
+        start_collapsed: bool = False,
+        windowed: bool = False,
+        preferences: Optional[ArcPPreferences] = None,
+    ) -> None:
         super().__init__(None)
 
         self.setWindowTitle("ArcP - Autonomous Radial Context Pipeline")
@@ -120,12 +126,8 @@ class RadialWindow(QWidget):
         self.setAcceptDrops(True)
         self.setMouseTracking(True)
 
-        # 1b. System Tray Integration
-        self._tray_icon: Optional[QSystemTrayIcon] = None
-        if QSystemTrayIcon.isSystemTrayAvailable():
-            self._setup_system_tray()
-
-        # 2. Core Subsystems
+        # 2. Core Subsystems & Preferences
+        self.prefs = preferences or ArcPPreferences()
         self.vault = TokenVault(ttl=600.0)
         self.gravity_well = GravityWell()
         self.telemetry = TelemetryTracker()
@@ -158,13 +160,23 @@ class RadialWindow(QWidget):
         self.anim_ctrl.dwell_triggered = self._on_dwell_bloomed
 
         self.cursor_watcher = CursorWatcher(self)
+        self.cursor_watcher.set_shake_enabled(self.prefs.shake_to_summon)
         self.cursor_watcher.summon_requested.connect(self.summon_under_cursor)
         # Defer cursor watcher & global hotkey hook slightly so HUD paints instantly
         QTimer.singleShot(100, self.cursor_watcher.start)
 
-        # 5. UI State
+        # 5. UI & Preference State
         self.is_collapsed: bool = start_collapsed
         self.manual_mode_override: bool = False
+        self.auto_open_inspector: bool = self.prefs.auto_open_inspector
+        self._last_result: Optional[PipeResult] = None
+        if self.prefs.pinned_mode:
+            try:
+                self.active_mode = MimeMode(self.prefs.pinned_mode)
+                self.manual_mode_override = True
+            except ValueError:
+                self.prefs.set_pinned_mode(None)
+
         self.hovered_slice_id: Optional[int] = None
         self.hovered_sub_slice_idx: Optional[int] = None
         self.hovered_zone: str = "VOID"
@@ -185,6 +197,12 @@ class RadialWindow(QWidget):
 
         # 6. Solid Matte Inspector Drawer
         self.inspector_drawer = InspectorDrawer(None)
+
+        # 7. System Tray Integration (initialized after preferences & UI state)
+        self._tray_icon: Optional[QSystemTrayIcon] = None
+        self._tray_menu: Optional[QMenu] = None
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self._setup_system_tray()
 
         # Initial geometry
         if self.is_collapsed:
@@ -278,11 +296,68 @@ class RadialWindow(QWidget):
         self.update()
 
     def set_active_mode(self, mode: MimeMode, manual: bool = False) -> None:
-        """Switch polymorphic mode."""
+        """Switch polymorphic mode and persist pin state if manually chosen."""
         if manual:
             self.manual_mode_override = True
+            self.prefs.set_pinned_mode(mode.value)
         self.active_mode = mode
+        self._sync_tray_state()
         self.update()
+
+    def enable_auto_detect_mode(self) -> None:
+        """Disable manual pin and re-classify active clipboard content."""
+        self.manual_mode_override = False
+        self.prefs.set_pinned_mode(None)
+        self._reclassify_active_content()
+        self.show_toast("Mode: Auto-Detect (MIME Router)", icon_name="sparkle")
+        self._sync_tray_state()
+        self.update()
+
+    def set_shake_to_summon(self, enabled: bool) -> None:
+        """Enable or disable the Shake-to-Summon cursor gesture."""
+        self.prefs.set_shake_to_summon(enabled)
+        self.cursor_watcher.set_shake_enabled(enabled)
+        state = "Enabled" if enabled else "Disabled"
+        self.show_toast(f"Shake-to-Summon: {state}", icon_name="sparkle" if enabled else "lock")
+        self._sync_tray_state()
+
+    def set_auto_open_inspector(self, enabled: bool) -> None:
+        """Toggle whether completed actions automatically open the Inspector Drawer."""
+        self.auto_open_inspector = bool(enabled)
+        self.prefs.set_auto_open_inspector(self.auto_open_inspector)
+        label = "Drawer Auto-Open" if enabled else "Silent Clipboard Mode"
+        self.show_toast(f"Inspector: {label}", icon_name="zap")
+        self._sync_tray_state()
+
+    def open_last_result(self) -> None:
+        """Display the most recent PipeResult in the Inspector Drawer on demand."""
+        if self._last_result is None:
+            self.show_toast("No completed pipeline results yet", icon_name="search")
+            return
+        if hasattr(self, "inspector_drawer") and self.inspector_drawer is not None:
+            anchor = None if self.is_collapsed else self.geometry()
+            self.inspector_drawer.display_result(self._last_result, anchor_rect=anchor)
+
+    def reset_preferences(self) -> None:
+        """Restore default tray and UX settings."""
+        state = self.prefs.reset_defaults()
+        self.auto_open_inspector = state.auto_open_inspector
+        self.cursor_watcher.set_shake_enabled(state.shake_to_summon)
+        self.manual_mode_override = False
+        self._reclassify_active_content()
+        self.show_toast("Preferences reset to defaults", icon_name="check")
+        self._sync_tray_state()
+        self.update()
+
+    def _sync_tray_state(self) -> None:
+        """Synchronize tray tooltip and menu actions (extended in tray menu builder)."""
+        if self._tray_icon is not None:
+            pin_state = "Pinned" if self.manual_mode_override else "Auto"
+            q_cnt = self.gravity_well.count
+            shake_state = "On" if self.cursor_watcher.is_shake_enabled else "Off"
+            self._tray_icon.setToolTip(
+                f"ArcP • Mode: {self.active_mode.value} ({pin_state}) • Queue: {q_cnt} | Shake: {shake_state}"
+            )
 
     def _reclassify_active_content(self) -> None:
         """Re-sniff clipboard payload and auto-shift mode if applicable."""
@@ -559,10 +634,7 @@ class RadialWindow(QWidget):
                 self.set_active_mode(ORDERED_MODES[idx], manual=True)
                 self.show_toast(f"Mode: {ORDERED_MODES[idx].value}", icon_name="sparkle")
         elif key in (Qt.Key.Key_A, Qt.Key.Key_0):
-            self.manual_mode_override = False
-            self._reclassify_active_content()
-            self.show_toast("Mode: Auto-Detect (MIME Router)", icon_name="sparkle")
-            self.update()
+            self.enable_auto_detect_mode()
         elif key == Qt.Key.Key_Escape:
             self.collapse_to_seed()
         else:
@@ -600,13 +672,7 @@ class RadialWindow(QWidget):
         auto_prefix = "[Active] " if not self.manual_mode_override else "         "
         auto_action = menu.addAction(f"{auto_prefix}Auto-Detect Mode (MIME Router)")
 
-        def _enable_auto():
-            self.manual_mode_override = False
-            self._reclassify_active_content()
-            self.show_toast("Mode: Auto-Detect (MIME Router)", icon_name="sparkle")
-            self.update()
-
-        auto_action.triggered.connect(_enable_auto)
+        auto_action.triggered.connect(self.enable_auto_detect_mode)
 
         menu.addSeparator()
 
@@ -689,6 +755,8 @@ class RadialWindow(QWidget):
     def _on_action_finished(self, result: PipeResult) -> None:
         self.anim_ctrl.stop_spinner()
 
+        self._last_result = result
+
         # Update telemetry
         self.telemetry.record_latency(result.latency_ms)
         if result.secrets_blocked > 0:
@@ -702,10 +770,11 @@ class RadialWindow(QWidget):
             is_html=result.is_html,
         )
 
-        # Immediately pop open/update Inspector Drawer beside HUD
-        if hasattr(self, "inspector_drawer") and self.inspector_drawer is not None:
+        # Immediately pop open/update Inspector Drawer beside HUD when enabled
+        if self.auto_open_inspector and hasattr(self, "inspector_drawer") and self.inspector_drawer is not None:
             self.inspector_drawer.display_result(result, anchor_rect=self.geometry())
 
+        self._sync_tray_state()
         self.update()
 
     def closeEvent(self, event: Any) -> None:
