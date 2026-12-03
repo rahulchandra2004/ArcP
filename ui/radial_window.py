@@ -270,7 +270,7 @@ class RadialWindow(QWidget):
             self.move(geo.x() + geo.width() - self.COLLAPSED_SIZE - 20, geo.y() + geo.height() // 2)
 
     def _build_tray_menu(self) -> QMenu:
-        """Build the system tray QMenu with live HUD, result, queue, and exit controls."""
+        """Build the system tray QMenu with HUD, Mode, Preferences, Queue, and Exit controls."""
         tray_menu = QMenu()
         tray_menu.setStyleSheet(_CYBER_MENU_STYLE)
 
@@ -281,6 +281,34 @@ class RadialWindow(QWidget):
         self._act_tray_last_result.setEnabled(False)
         self._act_tray_last_result.triggered.connect(self.open_last_result)
 
+        tray_menu.addSeparator()
+
+        # Active Mode Submenu
+        self._tray_mode_menu = tray_menu.addMenu("Active Mode")
+        self._tray_mode_menu.setStyleSheet(_CYBER_MENU_STYLE)
+        mode_group = QActionGroup(self)
+        mode_group.setExclusive(True)
+
+        self._act_tray_mode_auto = QAction("Auto-Detect (MIME Router)", self, checkable=True)
+        self._act_tray_mode_auto.triggered.connect(self.enable_auto_detect_mode)
+        mode_group.addAction(self._act_tray_mode_auto)
+        self._tray_mode_menu.addAction(self._act_tray_mode_auto)
+        self._tray_mode_menu.addSeparator()
+
+        self._tray_mode_actions: Dict[MimeMode, QAction] = {}
+        for mode, title in MODE_MENU_OPTIONS:
+            act = QAction(title, self, checkable=True)
+            act.triggered.connect(lambda checked, m=mode: self.set_active_mode(m, manual=True))
+            mode_group.addAction(act)
+            self._tray_mode_menu.addAction(act)
+            self._tray_mode_actions[mode] = act
+
+        # Preferences Submenu
+        self._tray_prefs_menu = tray_menu.addMenu("Preferences")
+        self._tray_prefs_menu.setStyleSheet(_CYBER_MENU_STYLE)
+        self._act_pref_shake, self._act_pref_inspector = self._populate_preferences_menu(self._tray_prefs_menu)
+
+        tray_menu.addSeparator()
         self._act_tray_clear_queue = tray_menu.addAction("Clear Gravity Well Queue")
         self._act_tray_clear_queue.setEnabled(False)
         self._act_tray_clear_queue.triggered.connect(self._clear_queue_from_tray)
@@ -292,6 +320,23 @@ class RadialWindow(QWidget):
             act_quit.triggered.connect(app_inst.quit)
 
         return tray_menu
+
+    def _populate_preferences_menu(self, target_menu: QMenu) -> Tuple[QAction, QAction]:
+        """Populate reusable Preferences actions onto any QMenu."""
+        act_shake = QAction("Shake-to-Summon Gesture", target_menu, checkable=True)
+        act_shake.setChecked(self.cursor_watcher.is_shake_enabled)
+        act_shake.triggered.connect(self.set_shake_to_summon)
+        target_menu.addAction(act_shake)
+
+        act_inspector = QAction("Auto-Open Inspector Drawer", target_menu, checkable=True)
+        act_inspector.setChecked(self.auto_open_inspector)
+        act_inspector.triggered.connect(self.set_auto_open_inspector)
+        target_menu.addAction(act_inspector)
+
+        target_menu.addSeparator()
+        act_reset = target_menu.addAction("Reset Preferences to Defaults")
+        act_reset.triggered.connect(self.reset_preferences)
+        return act_shake, act_inspector
 
     def _setup_system_tray(self) -> None:
         """Create Windows system tray icon and attach menu."""
@@ -430,6 +475,23 @@ class RadialWindow(QWidget):
             self._act_tray_clear_queue.setText(
                 f"Clear Gravity Well Queue ({q_cnt})" if q_cnt > 0 else "Clear Gravity Well Queue"
             )
+        if hasattr(self, "_act_tray_mode_auto"):
+            self._act_tray_mode_auto.blockSignals(True)
+            self._act_tray_mode_auto.setChecked(not self.manual_mode_override)
+            self._act_tray_mode_auto.blockSignals(False)
+        if hasattr(self, "_tray_mode_actions"):
+            for m_mode, act in self._tray_mode_actions.items():
+                act.blockSignals(True)
+                act.setChecked(self.manual_mode_override and m_mode == self.active_mode)
+                act.blockSignals(False)
+        if hasattr(self, "_act_pref_shake"):
+            self._act_pref_shake.blockSignals(True)
+            self._act_pref_shake.setChecked(self.cursor_watcher.is_shake_enabled)
+            self._act_pref_shake.blockSignals(False)
+        if hasattr(self, "_act_pref_inspector"):
+            self._act_pref_inspector.blockSignals(True)
+            self._act_pref_inspector.setChecked(self.auto_open_inspector)
+            self._act_pref_inspector.blockSignals(False)
         if self._tray_icon is not None:
             pin_state = "Pinned" if self.manual_mode_override else "Auto"
             shake_state = "On" if self.cursor_watcher.is_shake_enabled else "Off"
@@ -738,6 +800,16 @@ class RadialWindow(QWidget):
             prefix = "[Active] " if is_cur else "         "
             action = menu.addAction(f"{prefix}{title}")
             action.triggered.connect(lambda checked, m=mode: self.set_active_mode(m, manual=True))
+
+        menu.addSeparator()
+
+        prefs_menu = menu.addMenu("Preferences")
+        prefs_menu.setStyleSheet(_CYBER_MENU_STYLE)
+        self._populate_preferences_menu(prefs_menu)
+
+        if self._last_result is not None:
+            last_action = menu.addAction("Open Last Inspector Result")
+            last_action.triggered.connect(self.open_last_result)
 
         menu.addSeparator()
         collapse_action = menu.addAction("Minimize to Floating Seed")
