@@ -19,6 +19,8 @@ from PyQt6.QtCore import (
     pyqtSlot,
 )
 from PyQt6.QtGui import (
+    QAction,
+    QActionGroup,
     QBrush,
     QColor,
     QDragEnterEvent,
@@ -62,6 +64,44 @@ ORDERED_MODES = [
     MimeMode.BINARY,
     MimeMode.GIT_PATCH,
 ]
+
+MODE_MENU_OPTIONS = [
+    (MimeMode.IMAGE, "Image Ops (JPG, PNG, WebP, OCR)"),
+    (MimeMode.DATASET, "Dataset Ops (CSV, Parquet, SQL)"),
+    (MimeMode.CODE_LOG, "Code & Log Ops (Secrets, Docker)"),
+    (MimeMode.ML_MODEL, "ML Model Ops (ONNX, Tensors)"),
+    (MimeMode.INFRA, "Infra Ops (Docker, K8s, Terraform)"),
+    (MimeMode.BINARY, "Binary Ops (ELF, PE, Hex X-Ray)"),
+    (MimeMode.GIT_PATCH, "Git Patch Ops (Diffs, Commits)"),
+]
+
+_CYBER_MENU_STYLE = """
+    QMenu {
+        background-color: #0F172A;
+        color: #F8FAFC;
+        border: 1px solid #00F5D4;
+        border-radius: 6px;
+        padding: 4px;
+        font-family: 'Segoe UI';
+        font-size: 12px;
+    }
+    QMenu::item {
+        padding: 6px 20px;
+        border-radius: 4px;
+    }
+    QMenu::item:disabled {
+        color: #475569;
+    }
+    QMenu::item:selected {
+        background-color: #1E293B;
+        color: #00F5D4;
+    }
+    QMenu::separator {
+        height: 1px;
+        background-color: #334155;
+        margin: 4px 8px;
+    }
+"""
 from core.telemetry import TelemetryTracker
 from core.token_vault import TokenVault
 from core.worker_pool import WorkerPool
@@ -200,9 +240,10 @@ class RadialWindow(QWidget):
 
         # 7. System Tray Integration (initialized after preferences & UI state)
         self._tray_icon: Optional[QSystemTrayIcon] = None
-        self._tray_menu: Optional[QMenu] = None
+        self._tray_menu: Optional[QMenu] = self._build_tray_menu()
         if QSystemTrayIcon.isSystemTrayAvailable():
             self._setup_system_tray()
+        self._sync_tray_state()
 
         # Initial geometry
         if self.is_collapsed:
@@ -228,24 +269,46 @@ class RadialWindow(QWidget):
             # Dock to right edge middle
             self.move(geo.x() + geo.width() - self.COLLAPSED_SIZE - 20, geo.y() + geo.height() // 2)
 
-    def _setup_system_tray(self) -> None:
-        """Create Windows system tray icon and context menu."""
+    def _build_tray_menu(self) -> QMenu:
+        """Build the system tray QMenu with live HUD, result, queue, and exit controls."""
         tray_menu = QMenu()
-        act_show = tray_menu.addAction("Show ArcP HUD")
-        act_show.triggered.connect(lambda: self.expand_hud())
-        act_clear = tray_menu.addAction("Clear Gravity Well Queue")
-        act_clear.triggered.connect(self._clear_queue_from_tray)
+        tray_menu.setStyleSheet(_CYBER_MENU_STYLE)
+
+        self._act_tray_toggle_hud = tray_menu.addAction("Show ArcP HUD")
+        self._act_tray_toggle_hud.triggered.connect(self._toggle_hud_from_tray)
+
+        self._act_tray_last_result = tray_menu.addAction("Open Last Inspector Result")
+        self._act_tray_last_result.setEnabled(False)
+        self._act_tray_last_result.triggered.connect(self.open_last_result)
+
+        self._act_tray_clear_queue = tray_menu.addAction("Clear Gravity Well Queue")
+        self._act_tray_clear_queue.setEnabled(False)
+        self._act_tray_clear_queue.triggered.connect(self._clear_queue_from_tray)
+
         tray_menu.addSeparator()
         act_quit = tray_menu.addAction("Exit ArcP")
         app_inst = QApplication.instance()
         if app_inst:
             act_quit.triggered.connect(app_inst.quit)
 
+        return tray_menu
+
+    def _setup_system_tray(self) -> None:
+        """Create Windows system tray icon and attach menu."""
+        if self._tray_menu is None:
+            self._tray_menu = self._build_tray_menu()
+
         self._tray_icon = QSystemTrayIcon(self.icon, self)
-        self._tray_icon.setToolTip("ArcP - Autonomous Radial Context Pipeline")
-        self._tray_icon.setContextMenu(tray_menu)
+        self._tray_icon.setContextMenu(self._tray_menu)
         self._tray_icon.activated.connect(self._on_tray_activated)
         self._tray_icon.show()
+
+    def _toggle_hud_from_tray(self) -> None:
+        """Toggle between Expanded HUD and Floating Edge Seed."""
+        if self.is_collapsed or not self.isVisible():
+            self.expand_hud()
+        else:
+            self.collapse_to_seed()
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
@@ -259,6 +322,8 @@ class RadialWindow(QWidget):
         count = self.gravity_well.clear()
         self.telemetry.set_queue_count(0)
         self.show_toast(f"Cleared {count} queued items")
+        self._sync_tray_state()
+        self.update()
 
     # -------------------------------------------------------------------------
     # State Transitions: Collapsed (Floating Seed) <-> Expanded (Bloomed HUD)
@@ -283,6 +348,7 @@ class RadialWindow(QWidget):
         self.show()
         self.raise_()
         self.activateWindow()
+        self._sync_tray_state()
         self.update()
 
     def collapse_to_seed(self) -> None:
@@ -293,6 +359,7 @@ class RadialWindow(QWidget):
             self.inspector_drawer.close()
         self.resize(self.COLLAPSED_SIZE, self.COLLAPSED_SIZE)
         self._dock_to_screen_edge()
+        self._sync_tray_state()
         self.update()
 
     def set_active_mode(self, mode: MimeMode, manual: bool = False) -> None:
@@ -350,10 +417,21 @@ class RadialWindow(QWidget):
         self.update()
 
     def _sync_tray_state(self) -> None:
-        """Synchronize tray tooltip and menu actions (extended in tray menu builder)."""
+        """Synchronize tray tooltip and dynamic menu action states."""
+        q_cnt = self.gravity_well.count
+        if hasattr(self, "_act_tray_toggle_hud"):
+            self._act_tray_toggle_hud.setText(
+                "Show ArcP HUD" if self.is_collapsed else "Minimize to Floating Seed"
+            )
+        if hasattr(self, "_act_tray_last_result"):
+            self._act_tray_last_result.setEnabled(self._last_result is not None)
+        if hasattr(self, "_act_tray_clear_queue"):
+            self._act_tray_clear_queue.setEnabled(q_cnt > 0)
+            self._act_tray_clear_queue.setText(
+                f"Clear Gravity Well Queue ({q_cnt})" if q_cnt > 0 else "Clear Gravity Well Queue"
+            )
         if self._tray_icon is not None:
             pin_state = "Pinned" if self.manual_mode_override else "Auto"
-            q_cnt = self.gravity_well.count
             shake_state = "On" if self.cursor_watcher.is_shake_enabled else "Off"
             self._tray_icon.setToolTip(
                 f"ArcP • Mode: {self.active_mode.value} ({pin_state}) • Queue: {q_cnt} | Shake: {shake_state}"
@@ -465,6 +543,7 @@ class RadialWindow(QWidget):
             )
             self.telemetry.set_queue_count(self.gravity_well.count)
             self.show_toast(f"Queued in Gravity Well: {source_name} ({self.gravity_well.count} total)", icon_name="package")
+            self._sync_tray_state()
             event.acceptProposedAction()
             self.update()
             return
@@ -520,6 +599,7 @@ class RadialWindow(QWidget):
                 cleared = self.gravity_well.clear()
                 self.telemetry.set_queue_count(0)
                 self.show_toast(f"Cleared {cleared} queued items")
+                self._sync_tray_state()
                 self.update()
             else:
                 # Cycle mode on center core click (manual selection)
@@ -643,30 +723,7 @@ class RadialWindow(QWidget):
     def _show_context_menu(self, global_pos: QPoint) -> None:
         """Sleek Cyberpunk Context Menu with instant mode switching."""
         menu = QMenu(self)
-        menu.setStyleSheet("""
-            QMenu {
-                background-color: #0F172A;
-                color: #F8FAFC;
-                border: 1px solid #00F5D4;
-                border-radius: 6px;
-                padding: 4px;
-                font-family: 'Segoe UI';
-                font-size: 12px;
-            }
-            QMenu::item {
-                padding: 6px 20px;
-                border-radius: 4px;
-            }
-            QMenu::item:selected {
-                background-color: #1E293B;
-                color: #00F5D4;
-            }
-            QMenu::separator {
-                height: 1px;
-                background-color: #334155;
-                margin: 4px 8px;
-            }
-        """)
+        menu.setStyleSheet(_CYBER_MENU_STYLE)
 
         # Option 0: Auto-Detect Mode (MIME Router)
         auto_prefix = "[Active] " if not self.manual_mode_override else "         "
@@ -676,17 +733,7 @@ class RadialWindow(QWidget):
 
         menu.addSeparator()
 
-        mode_options = [
-            (MimeMode.IMAGE, "Image Ops (JPG, PNG, WebP, OCR)"),
-            (MimeMode.DATASET, "Dataset Ops (CSV, Parquet, SQL)"),
-            (MimeMode.CODE_LOG, "Code & Log Ops (Secrets, Docker)"),
-            (MimeMode.ML_MODEL, "ML Model Ops (ONNX, Tensors)"),
-            (MimeMode.INFRA, "Infra Ops (Docker, K8s, Terraform)"),
-            (MimeMode.BINARY, "Binary Ops (ELF, PE, Hex X-Ray)"),
-            (MimeMode.GIT_PATCH, "Git Patch Ops (Diffs, Commits)"),
-        ]
-
-        for mode, title in mode_options:
+        for mode, title in MODE_MENU_OPTIONS:
             is_cur = self.manual_mode_override and (mode == self.active_mode)
             prefix = "[Active] " if is_cur else "         "
             action = menu.addAction(f"{prefix}{title}")
