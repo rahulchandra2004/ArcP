@@ -15,15 +15,15 @@ import time
 if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
     del os.environ["QT_QPA_PLATFORM"]
 
-# Safe UTF-8 console output for Windows cp1252 environments
+# Safe UTF-8 console output for Windows cp1252 environments (skipped under pythonw where streams are None)
 if sys.platform == "win32":
     os.environ["PYTHONIOENCODING"] = "utf-8"
-    if hasattr(sys.stdout, "reconfigure"):
-        try:
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    for _stream in (sys.stdout, sys.stderr):
+        if _stream is not None and hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QApplication
@@ -80,8 +80,10 @@ def main() -> int:
     )
     parser.add_argument(
         "--daemon",
+        "--tray",
+        dest="daemon",
         action="store_true",
-        help="Start minimized as floating edge seed with global hotkey (Ctrl+Shift+Space) & shake detection",
+        help="Start minimized in system tray & edge seed with Ctrl+Shift+Space hotkey",
     )
     parser.add_argument(
         "--demo",
@@ -92,6 +94,16 @@ def main() -> int:
         "--windowed",
         action="store_true",
         help="Launch in standard windowed desktop mode with title bar and border instead of frameless overlay",
+    )
+    parser.add_argument(
+        "--no-shake",
+        action="store_true",
+        help="Disable Shake-to-Summon cursor gesture for this session",
+    )
+    parser.add_argument(
+        "--no-inspector",
+        action="store_true",
+        help="Run in silent clipboard mode without auto-opening the Inspector Drawer",
     )
 
     args = parser.parse_args()
@@ -123,6 +135,14 @@ def main() -> int:
     start_collapsed = args.daemon and not args.demo
     window = RadialWindow(start_collapsed=start_collapsed, windowed=args.windowed)
 
+    # Apply transient session CLI overrides without overwriting saved preferences
+    if args.no_shake:
+        window.cursor_watcher.set_shake_enabled(False)
+    if args.no_inspector:
+        window.auto_open_inspector = False
+    if args.no_shake or args.no_inspector:
+        window._sync_tray_state()
+
     # Force into EXPANDED state centered on primary screen when not in daemon mode
     if not start_collapsed:
         screen = QApplication.primaryScreen()
@@ -135,21 +155,19 @@ def main() -> int:
     window.raise_()
     window.activateWindow()
 
-    # Reconfigure stdout/stderr encoding for Windows cp1252 / cmd safety
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    if hasattr(sys.stderr, "reconfigure"):
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-
-    print("=" * 60, flush=True)
-    print("[ArcP] Autonomous Radial Context Pipeline", flush=True)
-    print(f"Presentation Mode: {'STANDARD WINDOWED' if args.windowed else 'FRAMELESS RADIAL HUD'}", flush=True)
-    print(f"Window Geometry  : ({window.x()}, {window.y()}) [size: {window.width()}x{window.height()}]", flush=True)
-    print(f"Initial State    : {'FLOATING SEED' if start_collapsed else 'EXPANDED HUD'}", flush=True)
-    print("Global Hotkey    : Ctrl+Shift+Space (Summon HUD under cursor)", flush=True)
-    print("Gesture Trigger  : Rapid cursor shake (3 reversals)", flush=True)
-    print("System Tray Icon : Active in Windows taskbar notification area", flush=True)
-    print("=" * 60, flush=True)
+    if sys.stdout is not None:
+        shake_status = "Enabled" if window.cursor_watcher.is_shake_enabled else "Disabled"
+        inspector_status = "Auto-Open" if window.auto_open_inspector else "Silent Clipboard"
+        print("=" * 60, flush=True)
+        print("[ArcP] Autonomous Radial Context Pipeline", flush=True)
+        print(f"Presentation Mode: {'STANDARD WINDOWED' if args.windowed else 'FRAMELESS RADIAL HUD'}", flush=True)
+        print(f"Window Geometry  : ({window.x()}, {window.y()}) [size: {window.width()}x{window.height()}]", flush=True)
+        print(f"Initial State    : {'FLOATING SEED' if start_collapsed else 'EXPANDED HUD'}", flush=True)
+        print("Global Hotkey    : Ctrl+Shift+Space (Summon HUD under cursor)", flush=True)
+        print(f"Gesture Trigger  : Rapid cursor shake ({shake_status})", flush=True)
+        print(f"Inspector Mode   : {inspector_status}", flush=True)
+        print("System Tray Icon : Active in Windows taskbar notification area", flush=True)
+        print("=" * 60, flush=True)
 
     if args.demo:
         run_demo_sequence(window)
