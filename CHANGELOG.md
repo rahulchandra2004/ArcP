@@ -4,6 +4,25 @@ All notable changes to the Autonomous Radial Context Pipeline (ArcP) are documen
 
 ---
 
+## [v1.2.0.0] - Tray Preferences, Background Mode & Stealth UX Update
+
+![build passing](https://img.shields.io/badge/build-passing-brightgreen)
+![Platform Windows](https://img.shields.io/badge/Platform-Windows-00F5D4)
+
+### Core Features & Enhancements
+* **Persistent Tray Preferences (`core/preferences.py`):** Added `ArcPPreferences` using Qt native OS settings storage (Windows Registry, zero temp files) to persist `Shake-to-Summon`, `Auto-Open Inspector Drawer`, and pinned mode across sessions.
+* **System Tray & Context Controls (`ui/radial_window.py`):** Added checkable `Preferences` toggles, synced `Active Mode` submenu (`Auto-Detect` + all 7 polymorphic modes), live Gravity Well queue counts, dynamic HUD toggle (`Show` / `Minimize`), **Open Last Inspector Result** for silent clipboard mode, and live status tooltips.
+* **Quick Help & Shortcuts Guide:** Added an interactive Cyberpunk Markdown guide (`F1`, `?`, tray menu, or HUD context menu) covering hotkeys, gestures, radial actions, and CLI flags.
+* **Console-Free Background Launchers & CLI Flags (`main.py`):** Added `--tray` alias, `--no-shake` and `--no-inspector` session flags, `pythonw.exe` stdout/stderr safety, [`run_arcp_tray.bat`](run_arcp_tray.bat), and [`run_arcp_silent.vbs`](run_arcp_silent.vbs) for zero-flash background startup.
+* **Automated Nightly Security & Benchmark CI:** Added `.github/workflows/nightly-security-ci.yml` and `scripts/generate_telemetry.py` for continuous SHA-256 verification and sub-millisecond benchmark tracking (34/34 pytest tests passing).
+
+### Bug Fixes & Stability
+* Suppressed PowerShell console window popups during Windows WinRT native OCR via `CREATE_NO_WINDOW` in `ImageOpsPlugin._run_winrt_powershell`.
+* Guarded `main.py` console encoding reconfiguration when running detached under `pythonw.exe` (`sys.stdout is None`).
+* Fixed `CursorWatcher` shake-polling toggle to pause gesture detection cleanly without disrupting global `Ctrl+Shift+Space` hotkey handling.
+
+---
+
 ## [v1.1.0.0] - The Solid Matte UI & Inspector Drawer Update
 
 ![build passing](https://img.shields.io/badge/build-passing-brightgreen)
