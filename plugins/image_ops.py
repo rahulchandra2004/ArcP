@@ -461,7 +461,7 @@ if ($null -ne $res -and $null -ne $res.Lines) {
     $stdout.Flush()
 }
 """
-            proc = self._run_winrt_powershell(ps_script, img_bytes, timeout=6)
+            proc = ImageOpsPlugin._run_winrt_powershell(ps_script, img_bytes, timeout=6)
             if proc.returncode == 0:
                 raw_out = proc.stdout.decode("utf-8", errors="replace").strip()
                 return raw_out
