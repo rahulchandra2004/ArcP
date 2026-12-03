@@ -5,6 +5,7 @@ from .clipboard_pipe import ClipboardPipe
 from .gravity_well import GravityWell
 from .telemetry import TelemetryTracker
 from .worker_pool import AsyncWorker, WorkerPool
+from .preferences import ArcPPreferences, PreferencesState
 
 __all__ = [
     "MimeRouter",
@@ -15,4 +16,6 @@ __all__ = [
     "TelemetryTracker",
     "AsyncWorker",
     "WorkerPool",
+    "ArcPPreferences",
+    "PreferencesState",
 ]
