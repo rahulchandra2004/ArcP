@@ -313,6 +313,9 @@ class RadialWindow(QWidget):
         self._act_tray_clear_queue.setEnabled(False)
         self._act_tray_clear_queue.triggered.connect(self._clear_queue_from_tray)
 
+        self._act_tray_help = tray_menu.addAction("Quick Help & Shortcuts")
+        self._act_tray_help.triggered.connect(self.show_quick_help)
+
         tray_menu.addSeparator()
         act_quit = tray_menu.addAction("Exit ArcP")
         app_inst = QApplication.instance()
@@ -449,6 +452,51 @@ class RadialWindow(QWidget):
         if hasattr(self, "inspector_drawer") and self.inspector_drawer is not None:
             anchor = None if self.is_collapsed else self.geometry()
             self.inspector_drawer.display_result(self._last_result, anchor_rect=anchor)
+
+    def show_quick_help(self) -> None:
+        """Open a concise Quick Guide & Shortcuts Markdown card inside the Inspector Drawer."""
+        shake_state = "Enabled" if self.cursor_watcher.is_shake_enabled else "Disabled"
+        inspector_state = "Auto-Open" if self.auto_open_inspector else "Silent Clipboard"
+        mode_state = f"{self.active_mode.value} ({'Pinned' if self.manual_mode_override else 'Auto-Detect'})"
+        help_md = (
+            "# ArcP Quick Guide & Keyboard Shortcuts\n\n"
+            "### Current Session Status\n"
+            f"- **Active Mode:** `{mode_state}`\n"
+            f"- **Shake-to-Summon:** `{shake_state}`\n"
+            f"- **Inspector Drawer:** `{inspector_state}`\n\n"
+            "### Summoning & Window Controls\n"
+            "| Control | Action |\n"
+            "|---|---|\n"
+            "| `Ctrl + Shift + Space` | Summon HUD under cursor |\n"
+            "| Rapid Cursor Shake | Summon HUD when Shake-to-Summon is enabled |\n"
+            "| Tray Icon Click | Expand HUD or bring window to front |\n"
+            "| `Esc` | Collapse HUD to floating edge seed |\n\n"
+            "### Polymorphic Modes & Execution\n"
+            "| Input | Action |\n"
+            "|---|---|\n"
+            "| Drag & Drop on Slice | Execute action on dropped file or text |\n"
+            "| Drop on Center Core | Queue item in Gravity Well batch buffer |\n"
+            "| Hover > 150ms on Slice | Expand concentric outer sub-slices |\n"
+            "| Left-Click Slice | Process clipboard payload (or mode sample) |\n"
+            "| Scroll Wheel / `Tab` / `1-7` | Cycle or pin polymorphic mode |\n"
+            "| `A` or `0` | Reset to automatic MIME Router detection |\n"
+            "| `F1` or `?` | Open this Quick Help guide |\n\n"
+            "### Background & CLI Flags\n"
+            "- `arcp --daemon` — Start minimized as edge seed + system tray\n"
+            "- `arcp --no-shake` — Disable rapid-cursor shake summoning\n"
+            "- `arcp --no-inspector` — Silent mode (stream to clipboard + toast only)\n"
+            "- `run_arcp_tray.bat` — Launch background tray daemon without console window\n"
+        )
+        help_result = PipeResult(
+            data=help_md,
+            action_name="Quick Help & Shortcuts",
+            mode=self.active_mode,
+            latency_ms=0.0,
+            bytes_streamed=len(help_md.encode("utf-8")),
+        )
+        if hasattr(self, "inspector_drawer") and self.inspector_drawer is not None:
+            anchor = None if self.is_collapsed else self.geometry()
+            self.inspector_drawer.display_result(help_result, anchor_rect=anchor)
 
     def reset_preferences(self) -> None:
         """Restore default tray and UX settings."""
@@ -777,6 +825,8 @@ class RadialWindow(QWidget):
                 self.show_toast(f"Mode: {ORDERED_MODES[idx].value}", icon_name="sparkle")
         elif key in (Qt.Key.Key_A, Qt.Key.Key_0):
             self.enable_auto_detect_mode()
+        elif key in (Qt.Key.Key_F1, Qt.Key.Key_Question):
+            self.show_quick_help()
         elif key == Qt.Key.Key_Escape:
             self.collapse_to_seed()
         else:
@@ -810,6 +860,9 @@ class RadialWindow(QWidget):
         if self._last_result is not None:
             last_action = menu.addAction("Open Last Inspector Result")
             last_action.triggered.connect(self.open_last_result)
+
+        help_action = menu.addAction("Quick Help & Shortcuts")
+        help_action.triggered.connect(self.show_quick_help)
 
         menu.addSeparator()
         collapse_action = menu.addAction("Minimize to Floating Seed")
