@@ -149,6 +149,24 @@ class ImageOpsPlugin(RadialAction):
 
         raise ValueError(f"Invalid slice_id {slice_id} for ImageOpsPlugin")
 
+    @staticmethod
+    def _run_winrt_powershell(
+        ps_script: str,
+        input_bytes: bytes,
+        timeout: int,
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Run an encoded PowerShell WinRT snippet silently without spawning a console window."""
+        encoded = base64.b64encode(ps_script.encode("utf-16le")).decode("ascii")
+        creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+        return subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+            input=input_bytes,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            creationflags=creation_flags,
+        )
+
     def _get_ocr_words_winrt(self, raw_bytes: bytes) -> List[Dict[str, Any]]:
         """Extract word bounding boxes via in-memory WinRT OCR stream."""
         if sys.platform != "win32":
@@ -212,14 +230,7 @@ $stdout = [System.Console]::OpenStandardOutput()
 $stdout.Write($outBytes, 0, $outBytes.Length)
 $stdout.Flush()
 """
-            encoded = base64.b64encode(ps_script.encode("utf-16le")).decode("ascii")
-            proc = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
-                input=raw_bytes,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=7,
-            )
+            proc = self._run_winrt_powershell(ps_script, raw_bytes, timeout=7)
             if proc.returncode == 0 and proc.stdout:
                 parsed = json.loads(proc.stdout.decode("utf-8", errors="replace"))
                 if isinstance(parsed, list):
@@ -450,14 +461,7 @@ if ($null -ne $res -and $null -ne $res.Lines) {
     $stdout.Flush()
 }
 """
-            encoded = base64.b64encode(ps_script.encode("utf-16le")).decode("ascii")
-            proc = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
-                input=img_bytes,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=6,
-            )
+            proc = self._run_winrt_powershell(ps_script, img_bytes, timeout=6)
             if proc.returncode == 0:
                 raw_out = proc.stdout.decode("utf-8", errors="replace").strip()
                 return raw_out
