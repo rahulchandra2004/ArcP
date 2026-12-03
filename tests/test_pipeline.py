@@ -623,3 +623,113 @@ class TestIconRegistry:
         raw_bytes = RadialAction.read_payload_bytes(qimg)
         assert isinstance(raw_bytes, bytes)
         assert raw_bytes.startswith(b"\x89PNG") or len(raw_bytes) > 0
+
+
+# =============================================================================
+# 7. TRAY PREFERENCES & BACKGROUND UX TESTS
+# =============================================================================
+class TestTrayPreferencesUX:
+    def test_preferences_defaults_and_updates(self):
+        from core.preferences import ArcPPreferences
+
+        prefs = ArcPPreferences(persist=False)
+        assert prefs.shake_to_summon is True
+        assert prefs.auto_open_inspector is True
+        assert prefs.pinned_mode is None
+
+        prefs.set_shake_to_summon(False)
+        prefs.set_auto_open_inspector(False)
+        prefs.set_pinned_mode("DATASET")
+
+        loaded = prefs.load()
+        assert loaded.shake_to_summon is False
+        assert loaded.auto_open_inspector is False
+        assert loaded.pinned_mode == "DATASET"
+
+        reset = prefs.reset_defaults()
+        assert reset.shake_to_summon is True
+        assert reset.auto_open_inspector is True
+        assert reset.pinned_mode is None
+
+    def test_cursor_watcher_shake_toggle(self):
+        from ui.cursor_watcher import CursorWatcher
+
+        cw = CursorWatcher()
+        assert cw.is_shake_enabled is True
+        cw.start()
+        assert cw._poll_timer.isActive() is True
+
+        cw.set_shake_enabled(False)
+        assert cw.is_shake_enabled is False
+        assert cw._poll_timer.isActive() is False
+
+        cw.set_shake_enabled(True)
+        assert cw.is_shake_enabled is True
+        assert cw._poll_timer.isActive() is True
+        cw.stop()
+
+    def test_tray_menu_preferences_and_silent_mode(self):
+        from core.preferences import ArcPPreferences
+        from plugins.base_plugin import PipeResult
+        from ui.radial_window import RadialWindow
+
+        prefs = ArcPPreferences(persist=False)
+        window = RadialWindow(start_collapsed=True, preferences=prefs)
+        window.inspector_drawer.close()
+
+        assert window._tray_menu is not None
+        assert window._act_tray_last_result.isEnabled() is False
+        assert window._act_tray_clear_queue.isEnabled() is False
+        assert window._act_tray_mode_auto.isChecked() is True
+
+        # Disable auto-open inspector -> silent clipboard mode
+        window.set_auto_open_inspector(False)
+        assert window.auto_open_inspector is False
+        assert window._act_pref_inspector.isChecked() is False
+
+        sample_result = PipeResult(
+            data="# Sanitized Output\n\nAll secrets redacted cleanly.",
+            action_name="Secret Scrub (Dehydrate)",
+            mode=MimeMode.CODE_LOG,
+            latency_ms=2.4,
+            secrets_blocked=1,
+            bytes_streamed=48,
+        )
+        window._on_action_finished(sample_result)
+        assert window._last_result is sample_result
+        assert window.inspector_drawer.isVisible() is False
+        assert window._act_tray_last_result.isEnabled() is True
+
+        # Open last result on demand
+        window.open_last_result()
+        assert window.inspector_drawer.isVisible() is True
+        assert window.inspector_drawer.title_label.text() == "Secret Scrub (Dehydrate)"
+
+        # Open Quick Help & Shortcuts card
+        window.show_quick_help()
+        assert window.inspector_drawer.title_label.text() == "Quick Help & Shortcuts"
+
+        # Shake-to-Summon toggle syncs CursorWatcher and tray checkmark
+        window.set_shake_to_summon(False)
+        assert window.cursor_watcher.is_shake_enabled is False
+        assert window._act_pref_shake.isChecked() is False
+
+        # Mode selection syncs tray submenu checkmarks
+        window.set_active_mode(MimeMode.INFRA, manual=True)
+        assert window._tray_mode_actions[MimeMode.INFRA].isChecked() is True
+        assert window._act_tray_mode_auto.isChecked() is False
+
+        window.enable_auto_detect_mode()
+        assert window.manual_mode_override is False
+        assert window._act_tray_mode_auto.isChecked() is True
+
+        # Gravity Well queue count syncs Clear Queue tray action
+        window.gravity_well.enqueue("test.log", "ERROR", "CODE_LOG", 5)
+        window._sync_tray_state()
+        assert window._act_tray_clear_queue.isEnabled() is True
+        assert "(1)" in window._act_tray_clear_queue.text()
+        window._clear_queue_from_tray()
+        assert window._act_tray_clear_queue.isEnabled() is False
+
+        window.cursor_watcher.stop()
+        window.close()
