@@ -44,15 +44,36 @@ class CursorWatcher(QObject):
         self._poll_timer.timeout.connect(self._sample_cursor)
 
         self._hotkey_registered = False
+        self._shake_enabled: bool = True
+        self._started: bool = False
+
+    @property
+    def is_shake_enabled(self) -> bool:
+        """Return whether Shake-to-Summon gesture polling is enabled."""
+        return self._shake_enabled
+
+    def set_shake_enabled(self, enabled: bool) -> None:
+        """Toggle cursor shake polling without affecting global hotkeys."""
+        self._shake_enabled = bool(enabled)
+        if not self._shake_enabled:
+            self._poll_timer.stop()
+            self._history.clear()
+            self._reversals.clear()
+            self._last_dx_sign = 0
+        elif self._started and not self._poll_timer.isActive():
+            self._poll_timer.start()
 
     def start(self) -> None:
-        """Begin polling cursor positions and register global hotkey hook."""
-        self._poll_timer.start()
+        """Begin polling cursor positions (when enabled) and register global hotkey hook."""
+        self._started = True
+        if self._shake_enabled:
+            self._poll_timer.start()
         if not self._hotkey_registered:
             self._setup_global_hotkey()
 
     def stop(self) -> None:
         """Stop polling cursor positions."""
+        self._started = False
         self._poll_timer.stop()
 
     def _setup_global_hotkey(self) -> None:
@@ -71,6 +92,8 @@ class CursorWatcher(QObject):
 
     def _sample_cursor(self) -> None:
         """Sample cursor coordinate delta and detect rapid horizontal/vertical shakes."""
+        if not self._shake_enabled:
+            return
         now = time.perf_counter()
         pos = QCursor.pos()
         x, y = pos.x(), pos.y()
