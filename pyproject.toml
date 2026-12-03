@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "arcp"
-version = "0.1.0"
+version = "1.2.0"
 description = "Autonomous Radial Context Pipeline: 60-FPS Frameless Polymorphic Radial Desktop Firewall, Edge-AI Sanitizer, and In-Memory DevSecOps Pipeline."
 authors = [{ name = "Rahul Chandra Padamuttam (RCP)" }]
 readme = "README.md"
