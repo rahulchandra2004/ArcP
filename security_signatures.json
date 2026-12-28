@@ -1,16 +1,16 @@
 {
   "version": "1.2.0.0",
-  "timestamp": "2026-12-28T07:13:07Z",
+  "timestamp": "2026-12-28T20:11:39Z",
   "pipeline_status": "SECURE",
   "regression_suite": {
     "passed": 34,
     "total": 34,
-    "duration_ms": 759.08,
+    "duration_ms": 1458.35,
     "status": "PASS"
   },
   "submillisecond_benchmarks": {
-    "token_vault_entropy_latency_ms": 0.0032,
-    "mime_router_sniffing_latency_ms": 0.0019,
+    "token_vault_entropy_latency_ms": 0.007,
+    "mime_router_sniffing_latency_ms": 0.004,
     "entropy_sla_ms": 1.0,
     "mime_sla_ms": 10.0,
     "compliance": "SLA_SATISFIED"
